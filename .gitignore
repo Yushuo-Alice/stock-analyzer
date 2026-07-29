@@ -31,3 +31,7 @@ Thumbs.db
 
 # Reports (generated)
 reports/*.html
+
+# Local dev helpers
+*.bat
+readme

@@ -1,6 +1,6 @@
-streamlit>=1.28.0
+﻿streamlit>=1.28.0
 akshare>=1.12.0
-# 所有技术指标均手动实现，无需 pandas-ta
+# 鎵€鏈夋妧鏈寚鏍囧潎鎵嬪姩瀹炵幇锛屾棤闇€ pandas-ta
 plotly>=5.17.0
 pandas>=2.0.0
 numpy>=1.24.0

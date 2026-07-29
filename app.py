@@ -22,17 +22,23 @@ from charts.plotter import build_dashboard
 from report.exporter import export_html
 
 
+@st.cache_data(ttl="10m", show_spinner=False)
+def _compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
+    """缓存技术指标计算结果，避免重复计算。"""
+    return compute_all(df)
+
+
 # ── 页面设置 ──
 st.set_page_config(
     page_title="A股/港股技术分析工具",
-    page_icon="📈",
+    page_icon=":material/stacked_line_chart:",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
 # ── 侧边栏 ──
-st.sidebar.markdown("# 📈 股票技术分析")
-st.sidebar.markdown("---")
+st.sidebar.markdown("## :material/stacked_line_chart: 股票技术分析")
+st.sidebar.space("small")
 
 # 股票代码输入
 ticker_input = st.sidebar.text_input(
@@ -40,6 +46,7 @@ ticker_input = st.sidebar.text_input(
     placeholder="例: 600000 / 000001 / 00700",
     help="支持 A股（6位代码）和港股（1-5位代码）。"
          "上海: 6xxxxx, 5xxxxx, 9xxxxx；深圳: 0xxxxx, 3xxxxx, 2xxxxx",
+    icon=":material/search:",
 ).strip()
 
 # 预设按钮（从本地模拟数据预设中读取，确保演示可用）
@@ -53,14 +60,14 @@ for row_start in range(0, len(preset_codes), 2):
         idx = row_start + j
         if idx < len(preset_codes):
             name, code = preset_codes[idx]
-            if cols[j].button(name, key=f"preset_{code}", use_container_width=True):
+            if cols[j].button(name, key=f"preset_{code}", width="stretch"):
                 ticker_input = code
                 st.session_state["ticker"] = code
 
 # 模拟数据开关
-st.sidebar.markdown("---")
+st.sidebar.space("small")
 use_mock = st.sidebar.checkbox(
-    "🔌 使用本地模拟数据",
+    "使用本地模拟数据",
     value=not is_network_available(),
     help="勾选后使用本地生成的模拟行情数据，无需网络即可演示所有功能。",
 )
@@ -69,10 +76,11 @@ if use_mock:
     set_network_available(False)
 
 # K线周期
-period = st.sidebar.selectbox(
+period = st.sidebar.segmented_control(
     "K线周期",
     options=["daily", "weekly", "monthly"],
     format_func=lambda x: {"daily": "日线", "weekly": "周线", "monthly": "月线"}[x],
+    default="daily",
 )
 
 # 日期范围
@@ -85,21 +93,22 @@ date_range = st.sidebar.date_input(
 )
 
 # ── 主区域 ──
-st.title("📊 A股/港股 金融技术分析工具")
+st.title(":material/stacked_line_chart: A股/港股 金融技术分析工具")
 st.caption("输入股票代码即可查看 K线图、MACD、RSI、KDJ、布林带等常用技术指标，并导出分析报告。不构成投资建议。")
 
 if not ticker_input:
-    st.info("👈 请在左侧输入股票代码开始分析，或点击快速选择按钮", icon="ℹ️")
-    st.markdown("""
-    ### 使用说明
-    | 市场 | 代码格式 | 示例 |
-    |------|---------|------|
-    | 上海 A股 | 6位数字（6/5/9开头） | `600000` 浦发银行, `600519` 贵州茅台 |
-    | 深圳 A股 | 6位数字（0/3/2开头） | `000001` 平安银行, `300750` 宁德时代 |
-    | 港股 | 1-5位数字 | `00700` 腾讯控股, `09988` 阿里巴巴 |
+    with st.container(border=True):
+        st.info("请在左侧输入股票代码开始分析，或点击快速选择按钮", icon=":material/info:")
+        st.markdown("""
+        ### 使用说明
+        | 市场 | 代码格式 | 示例 |
+        |------|---------|------|
+        | 上海 A股 | 6位数字（6/5/9开头） | `600000` 浦发银行, `600519` 贵州茅台 |
+        | 深圳 A股 | 6位数字（0/3/2开头） | `000001` 平安银行, `300750` 宁德时代 |
+        | 港股 | 1-5位数字 | `00700` 腾讯控股, `09988` 阿里巴巴 |
 
-    > 💡 **离线可用**：所有预设股票均已内置本地模拟数据，即使断网也能完整体验全部功能。
-    """)
+        > :material/check_circle: **离线可用**：所有预设股票均已内置本地模拟数据，即使断网也能完整体验全部功能。
+        """)
     st.stop()
 
 # ── 解析代码 ──
@@ -121,10 +130,10 @@ st.markdown(f"**当前分析:** `{info['label']}` | 周期: {period} | {start_st
 
 # 模拟数据提示
 if not is_network_available():
-    st.info(
-        "🔌 **演示模式** — 当前使用本地模拟数据，所有技术指标和图表功能完全可用，"
+    st.warning(
+        "**演示模式** — 当前使用本地模拟数据，所有技术指标和图表功能完全可用，"
         "但数据不代表真实行情。联网后取消勾选侧边栏的「使用本地模拟数据」即可恢复真实数据。",
-        icon="📡",
+        icon=":material/wifi_off:",
     )
 
 with st.spinner(f"正在获取 {info['label']} 数据..."):
@@ -143,40 +152,35 @@ if raw_df.empty:
 
 # ── 计算指标 ──
 with st.spinner("正在计算技术指标..."):
-    required_cols = ["date", "open", "high", "low", "close", "volume"]
-    available_cols = [c for c in required_cols if c in raw_df.columns]
-    df = compute_all(raw_df)
+    df = _compute_indicators(raw_df)
 
 # ── 数据概览 ──
-st.markdown("---")
+st.space("small")
 latest = df.iloc[-1]
 first_close = df["close"].iloc[0]
 change_pct = (latest["close"] - first_close) / first_close * 100
 
-col1, col2, col3, col4, col5 = st.columns(5)
-with col1:
-    st.metric("最新收盘价", f"{latest['close']:.2f}")
-with col2:
+with st.container(horizontal=True):
+    st.metric("最新收盘价", f"{latest['close']:.2f}", border=True)
     st.metric("区间涨跌幅", f"{change_pct:+.2f}%",
-              delta=f"{change_pct:+.2f}%")
-with col3:
-    st.metric("最高价", f"{df['high'].max():.2f}")
-with col4:
-    st.metric("最低价", f"{df['low'].min():.2f}")
-with col5:
-    st.metric("交易日数", len(df))
+              delta=f"{change_pct:+.2f}%", border=True)
+    st.metric("最高价", f"{df['high'].max():.2f}", border=True)
+    st.metric("最低价", f"{df['low'].min():.2f}", border=True)
+    st.metric("交易日数", len(df), border=True)
 
 # 最近指标值
 if "RSI" in df.columns and pd.notna(latest.get("RSI")):
-    st.markdown(f"**最新指标:** "
-                f"RSI `{latest['RSI']:.1f}` | "
-                f"K `{latest.get('K', 'N/A')}` "
-                f"D `{latest.get('D', 'N/A')}` "
-                f"J `{latest.get('J', 'N/A')}`")
+    st.caption(
+        f"最新指标: "
+        f"RSI :blue-background[{latest['RSI']:.1f}]  "
+        f"K :orange-background[{latest.get('K', 'N/A')}]  "
+        f"D :blue-background[{latest.get('D', 'N/A')}]  "
+        f"J :red-background[{latest.get('J', 'N/A')}]"
+    )
 
 # ── 图表面板 ──
-st.markdown("---")
-st.subheader("📊 技术分析图表")
+st.space("small")
+st.subheader(":material/analytics: 技术分析图表")
 chart_title = f"{info['label']} ({period})"
 
 try:
@@ -187,41 +191,41 @@ except Exception as e:
 
 # 渲染图表
 for i, fig in enumerate(figures):
-    with st.container():
-        st.plotly_chart(fig, use_container_width=True, key=f"chart_{i}")
+    with st.container(border=True):
+        st.plotly_chart(fig, width="stretch", key=f"chart_{i}")
 
 # ── 导出报告 ──
-st.markdown("---")
-st.subheader("📥 导出分析报告")
-col_a, col_b, _ = st.columns([1, 1, 3])
-with col_a:
-    if st.button("🔽 导出 HTML 报告", use_container_width=True):
-        with st.spinner("正在生成报告..."):
-            try:
-                report_dir = os.path.join(os.path.dirname(__file__), "reports")
-                report_path = export_html(figures, df, info["label"], output_dir=report_dir)
-                st.success(f"✅ 报告已生成: `{os.path.basename(report_path)}`")
-                with open(report_path, "r", encoding="utf-8") as f:
-                    st.download_button(
-                        label="📥 下载 HTML 报告",
-                        data=f.read(),
-                        file_name=os.path.basename(report_path),
-                        mime="text/html",
-                    )
-            except Exception as e:
-                st.error(f"报告生成失败: {e}")
+st.space("small")
+st.subheader(":material/download: 导出分析报告")
+
+if st.button("导出 HTML 报告", icon=":material/picture_as_pdf:"):
+    with st.spinner("正在生成报告..."):
+        try:
+            report_dir = os.path.join(os.path.dirname(__file__), "reports")
+            report_path = export_html(figures, df, info["label"], output_dir=report_dir)
+            st.success(f"报告已生成: `{os.path.basename(report_path)}`", icon=":material/check_circle:")
+            with open(report_path, "r", encoding="utf-8") as f:
+                st.download_button(
+                    label="下载 HTML 报告",
+                    data=f.read(),
+                    file_name=os.path.basename(report_path),
+                    mime="text/html",
+                    icon=":material/download:",
+                )
+        except Exception as e:
+            st.error(f"报告生成失败: {e}")
 
 # ── 数据预览 ──
-with st.expander("📋 查看原始数据"):
+with st.expander("查看原始数据", icon=":material/table_chart:"):
     st.dataframe(
         df.sort_values("date", ascending=False).head(100),
-        use_container_width=True,
         hide_index=True,
     )
     csv = df.to_csv(index=False).encode("utf-8-sig")
     st.download_button(
-        label="📥 导出 CSV 数据",
+        label="导出 CSV 数据",
         data=csv,
         file_name=f"{info['label'].replace('.', '_')}_data.csv",
         mime="text/csv",
+        icon=":material/download:",
     )
